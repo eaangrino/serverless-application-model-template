@@ -1,0 +1,14 @@
+
+# exclude files that are not needed for the project
+node_modules/
+.aws-sam/
+samconfig.toml
+.env
+coverage/
+*.log
+.DS_Store
+env.*.json
+.git
+
+# include files that are needed for the project
+!samconfig.example.toml

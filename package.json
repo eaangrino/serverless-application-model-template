@@ -1,0 +1,31 @@
+{
+  "name": "aws-sam-typescript-boilerplate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Boilerplate moderno para microservicios AWS Lambda con AWS SAM, Node.js 24, TypeScript y esbuild.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "validate": "sam validate --lint",
+    "build": "npm run typecheck && sam build",
+    "build:container": "npm run typecheck && sam build --use-container",
+    "local": "sam local start-api --host 0.0.0.0 --env-vars env.local.json --warm-containers EAGER",
+    "invoke": "sam local invoke ApiFunction --event events/http-api.json --env-vars env.local.json",
+    "deploy:guided": "sam deploy --guided",
+    "deploy:stag": "sam deploy --config-env staging --profile PROFILE",
+    "deploy:prod": "sam deploy --config-env production --profile PROFILE",
+    "sync": "sam sync --watch",
+    "delete": "sam delete",
+    "versions": "node --version && npm --version && sam --version && tsc --version && esbuild --version"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "8.10.162",
+    "@types/node": "24.4.0",
+    "esbuild": "0.28.1",
+    "typescript": "7.0.2"
+  }
+}

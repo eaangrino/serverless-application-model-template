@@ -1,0 +1,340 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Description: >
+  Microservicio AWS Lambda con AWS SAM, Node.js 24,
+  TypeScript, HTTP API y esbuild.
+
+# =============================================================================
+# PARÁMETROS DEL STACK
+# =============================================================================
+#
+# Estos parámetros reciben los valores enviados durante el despliegue.
+#
+# Ejemplo:
+#
+# sam deploy --parameter-overrides \
+#   Stage=staging \
+#   DbHost=database-staging.example.com \
+#   DbUser=staging_user
+#
+# También pueden guardarse por ambiente en samconfig.toml mediante
+# parameter_overrides.
+#
+# Los valores Default permiten ejecutar el proyecto localmente sin tener que
+# pasar todos los parámetros manualmente. En staging y production deben ser
+# reemplazados desde samconfig.toml.
+# =============================================================================
+
+Parameters:
+  # Ambiente que se está desplegando.
+  Stage:
+    Type: String
+    Description: Ambiente de ejecución del microservicio.
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - production
+
+  # ---------------------------------------------------------------------------
+  # Configuración de la base de datos
+  # ---------------------------------------------------------------------------
+
+  DbHost:
+    Type: String
+    Description: Host o endpoint de la base de datos PostgreSQL.
+    Default: localhost
+
+  DbPort:
+    Type: String
+    Description: Puerto de PostgreSQL.
+    Default: "5432"
+
+  DbUser:
+    Type: String
+    Description: Usuario utilizado para conectarse a PostgreSQL.
+    Default: postgres
+
+  # NoEcho evita que CloudFormation muestre directamente el valor en algunas
+  # salidas y pantallas.
+  #
+  # IMPORTANTE:
+  # NoEcho NO hace seguro guardar la contraseña real en samconfig.toml.
+  # Esta configuración mantiene compatibilidad con process.env.DB_PASSWORD,
+  # pero para staging y production debe migrarse a Secrets Manager.
+  DbPassword:
+    Type: String
+    Description: Contraseña utilizada para conectarse a PostgreSQL.
+    Default: postgres
+    NoEcho: true
+
+  DbName:
+    Type: String
+    Description: Nombre de la base de datos PostgreSQL.
+    Default: postgres
+
+  DbSsl:
+    Type: String
+    Description: Indica si la conexión PostgreSQL debe usar SSL.
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+
+  DbSchema:
+    Type: String
+    Description: Esquema PostgreSQL utilizado por el microservicio.
+    Default: public
+
+  DbLogging:
+    Type: String
+    Description: Activa o desactiva los logs de consultas de base de datos.
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+
+  DbPoolMax:
+    Type: String
+    Description: Máximo de conexiones disponibles en el pool.
+    Default: "10"
+
+  DbConnectionTimeoutMs:
+    Type: String
+    Description: Tiempo máximo para establecer una conexión, en milisegundos.
+    Default: "10000"
+
+  DbIdleTimeoutMs:
+    Type: String
+    Description: Tiempo máximo de inactividad de una conexión, en milisegundos.
+    Default: "10000"
+
+# =============================================================================
+# CONFIGURACIÓN GLOBAL DE LAS FUNCIONES
+# =============================================================================
+#
+# Todo lo definido en Globals.Function es heredado por:
+#
+# - ApiFunction
+# - CreateUserFunction
+# - SearchUserFunction
+#
+# Por eso las variables de base de datos no tienen que repetirse en cada
+# función.
+#
+# El template.yaml determina qué variables recibe cada Lambda.
+# El samconfig.toml determina qué valores tienen en cada ambiente.
+# =============================================================================
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+
+    Architectures:
+      - x86_64
+
+    MemorySize: 256
+
+    Timeout: 10
+
+    # Activa AWS X-Ray para las funciones.
+    Tracing: Active
+
+    # Variables disponibles dentro del código mediante process.env.
+    Environment:
+      Variables:
+        APP_ENV: !Ref Stage
+
+        DB_HOST: !Ref DbHost
+        DB_PORT: !Ref DbPort
+        DB_USER: !Ref DbUser
+        DB_PASSWORD: !Ref DbPassword
+        DB_NAME: !Ref DbName
+        DB_SSL: !Ref DbSsl
+        DB_SCHEMA: !Ref DbSchema
+        DB_LOGGING: !Ref DbLogging
+        DB_POOL_MAX: !Ref DbPoolMax
+        DB_CONNECTION_TIMEOUT_MS: !Ref DbConnectionTimeoutMs
+        DB_IDLE_TIMEOUT_MS: !Ref DbIdleTimeoutMs
+
+# =============================================================================
+# RECURSOS AWS
+# =============================================================================
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # API Gateway HTTP API
+  # ---------------------------------------------------------------------------
+  #
+  # El nombre del stage será dev, staging o production según el parámetro Stage.
+  #
+  # Ejemplos:
+  # /dev
+  # /staging
+  # /production
+  # ---------------------------------------------------------------------------
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Stage
+
+  # ---------------------------------------------------------------------------
+  # Lambda: GET /health
+  # ---------------------------------------------------------------------------
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+
+    Properties:
+      # El código fuente se encuentra en la raíz del proyecto.
+      CodeUri: .
+
+      # Archivo: src/handler.ts
+      # Exportación: handler
+      Handler: src/handler.handler
+
+      Description: Handler HTTP base del microservicio.
+
+      Events:
+        HealthEndpoint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /health
+            Method: GET
+
+    # Configuración utilizada por sam build para compilar TypeScript.
+    Metadata:
+      BuildMethod: esbuild
+
+      BuildProperties:
+        EntryPoints:
+          - src/handler.ts
+
+        # Genera un único archivo con las dependencias necesarias.
+        Bundle: true
+
+        # Reduce el tamaño del código compilado.
+        Minify: true
+
+        # Genera source maps para facilitar el diagnóstico de errores.
+        Sourcemap: true
+
+        # No incluye el contenido completo del TypeScript dentro del source map.
+        SourcesContent: false
+
+        # Código compilado para Node.js 24.
+        Target: node24
+
+        # CommonJS para compatibilidad con el handler configurado.
+        Format: cjs
+
+        Platform: node
+
+  # ---------------------------------------------------------------------------
+  # Lambda: POST /users
+  # ---------------------------------------------------------------------------
+
+  CreateUserFunction:
+    Type: AWS::Serverless::Function
+
+    Properties:
+      CodeUri: .
+
+      # Archivo: src/createUser.ts
+      # Exportación: handler
+      Handler: src/createUser.handler
+
+      Description: Recibe y valida name, email y age.
+
+      Events:
+        CreateUserEndpoint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /users
+            Method: POST
+
+    Metadata:
+      BuildMethod: esbuild
+
+      BuildProperties:
+        EntryPoints:
+          - src/createUser.ts
+
+        Bundle: true
+        Minify: true
+        Sourcemap: true
+        SourcesContent: false
+        Target: node24
+        Format: cjs
+        Platform: node
+
+  # ---------------------------------------------------------------------------
+  # Lambda: GET /users/search
+  # ---------------------------------------------------------------------------
+
+  SearchUserFunction:
+    Type: AWS::Serverless::Function
+
+    Properties:
+      CodeUri: .
+
+      # Archivo: src/searchUser.ts
+      # Exportación: handler
+      Handler: src/searchUser.handler
+
+      Description: Recibe name, email y age mediante query params.
+
+      Events:
+        SearchUserEndpoint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /users/search
+            Method: GET
+
+    Metadata:
+      BuildMethod: esbuild
+
+      BuildProperties:
+        EntryPoints:
+          - src/searchUser.ts
+
+        Bundle: true
+        Minify: true
+        Sourcemap: true
+        SourcesContent: false
+        Target: node24
+        Format: cjs
+        Platform: node
+
+# =============================================================================
+# SALIDAS DEL STACK
+# =============================================================================
+#
+# CloudFormation mostrará estos valores después de un despliegue exitoso.
+# =============================================================================
+
+Outputs:
+  ApiUrl:
+    Description: URL base del HTTP API desplegado.
+
+    # Ejemplo:
+    # https://abc123.execute-api.us-east-1.amazonaws.com/staging
+    Value: !Sub >
+      https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${Stage}
+
+  ApiFunctionArn:
+    Description: ARN de la función Lambda principal.
+    Value: !GetAtt ApiFunction.Arn
+
+  CreateUserFunctionArn:
+    Description: ARN de la función Lambda para crear usuarios.
+    Value: !GetAtt CreateUserFunction.Arn
+
+  SearchUserFunctionArn:
+    Description: ARN de la función Lambda para buscar usuarios.
+    Value: !GetAtt SearchUserFunction.Arn
