@@ -9,6 +9,7 @@ coverage/
 .DS_Store
 env.*.json
 .git
+package-lock.json
 
 # include files that are needed for the project
 !samconfig.example.toml

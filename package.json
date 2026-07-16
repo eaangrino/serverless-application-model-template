@@ -20,12 +20,15 @@
     "deploy:prod": "sam deploy --config-env production --profile PROFILE",
     "sync": "sam sync --watch",
     "delete": "sam delete",
-    "versions": "node --version && npm --version && sam --version && tsc --version && esbuild --version"
+    "versions": "node --version && npm --version && sam --version && tsc --version && esbuild --version && aws --version"
   },
   "devDependencies": {
     "@types/aws-lambda": "8.10.162",
     "@types/node": "24.4.0",
     "esbuild": "0.28.1",
     "typescript": "7.0.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true
   }
 }
