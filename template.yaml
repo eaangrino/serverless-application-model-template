@@ -114,14 +114,9 @@ Parameters:
 # CONFIGURACIÓN GLOBAL DE LAS FUNCIONES
 # =============================================================================
 #
-# Todo lo definido en Globals.Function es heredado por:
+# Todo lo definido en Globals.Function es heredado por ApiFunction.
 #
-# - ApiFunction
-# - CreateUserFunction
-# - SearchUserFunction
-#
-# Por eso las variables de base de datos no tienen que repetirse en cada
-# función.
+# Las variables de base de datos se configuran una sola vez para esa Lambda.
 #
 # El template.yaml determina qué variables recibe cada Lambda.
 # El samconfig.toml determina qué valores tienen en cada ambiente.
@@ -145,7 +140,6 @@ Globals:
     Environment:
       Variables:
         APP_ENV: !Ref Stage
-
         DB_HOST: !Ref DbHost
         DB_PORT: !Ref DbPort
         DB_USER: !Ref DbUser
@@ -163,39 +157,76 @@ Globals:
 # =============================================================================
 
 Resources:
-  # ---------------------------------------------------------------------------
+  # -------------------------------------------------------------------------
   # API Gateway HTTP API
-  # ---------------------------------------------------------------------------
-  #
-  # El nombre del stage será dev, staging o production según el parámetro Stage.
-  #
-  # Ejemplos:
-  # /dev
-  # /staging
-  # /production
-  # ---------------------------------------------------------------------------
+  # -------------------------------------------------------------------------
 
   HttpApi:
-    Type: AWS::Serverless::HttpApi
+    Type: AWS::ApiGatewayV2::Api
     Properties:
-      StageName: !Ref Stage
+      Name: aws-sam-typescript-microservice
+      ProtocolType: HTTP
 
-  # ---------------------------------------------------------------------------
-  # Lambda: GET /health
-  # ---------------------------------------------------------------------------
+  # Una sola integración conecta todas las rutas con ApiFunction.
+  ApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ApiFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  HealthRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "GET /health"
+      Target: !Sub integrations/${ApiIntegration}
+
+  CreateUserRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "POST /users"
+      Target: !Sub integrations/${ApiIntegration}
+
+  SearchUserRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "GET /users/search"
+      Target: !Sub integrations/${ApiIntegration}
+
+  HttpApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: !Ref Stage
+      AutoDeploy: true
+
+  ApiLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/*/*
+        - ApiId: !Ref HttpApi
+
+  # -------------------------------------------------------------------------
+  # Una Lambda para los tres endpoints
+  # -------------------------------------------------------------------------
 
   ApiFunction:
     Type: AWS::Serverless::Function
 
     Properties:
-      # El código fuente se encuentra en la raíz del proyecto.
       CodeUri: .
-
-      # Archivo: src/handler.ts
-      # Exportación: handler
       Handler: src/handler.handler
 
-      Description: Handler HTTP base del microservicio.
+      Description: >
+        Lambda única que atiende health, creación y búsqueda de usuarios.
 
       Events:
         HealthEndpoint:
@@ -205,51 +236,6 @@ Resources:
             Path: /health
             Method: GET
 
-    # Configuración utilizada por sam build para compilar TypeScript.
-    Metadata:
-      BuildMethod: esbuild
-
-      BuildProperties:
-        EntryPoints:
-          - src/handler.ts
-
-        # Genera un único archivo con las dependencias necesarias.
-        Bundle: true
-
-        # Reduce el tamaño del código compilado.
-        Minify: true
-
-        # Genera source maps para facilitar el diagnóstico de errores.
-        Sourcemap: true
-
-        # No incluye el contenido completo del TypeScript dentro del source map.
-        SourcesContent: false
-
-        # Código compilado para Node.js 24.
-        Target: node24
-
-        # CommonJS para compatibilidad con el handler configurado.
-        Format: cjs
-
-        Platform: node
-
-  # ---------------------------------------------------------------------------
-  # Lambda: POST /users
-  # ---------------------------------------------------------------------------
-
-  CreateUserFunction:
-    Type: AWS::Serverless::Function
-
-    Properties:
-      CodeUri: .
-
-      # Archivo: src/createUser.ts
-      # Exportación: handler
-      Handler: src/createUser.handler
-
-      Description: Recibe y valida name, email y age.
-
-      Events:
         CreateUserEndpoint:
           Type: HttpApi
           Properties:
@@ -257,38 +243,6 @@ Resources:
             Path: /users
             Method: POST
 
-    Metadata:
-      BuildMethod: esbuild
-
-      BuildProperties:
-        EntryPoints:
-          - src/createUser.ts
-
-        Bundle: true
-        Minify: true
-        Sourcemap: true
-        SourcesContent: false
-        Target: node24
-        Format: cjs
-        Platform: node
-
-  # ---------------------------------------------------------------------------
-  # Lambda: GET /users/search
-  # ---------------------------------------------------------------------------
-
-  SearchUserFunction:
-    Type: AWS::Serverless::Function
-
-    Properties:
-      CodeUri: .
-
-      # Archivo: src/searchUser.ts
-      # Exportación: handler
-      Handler: src/searchUser.handler
-
-      Description: Recibe name, email y age mediante query params.
-
-      Events:
         SearchUserEndpoint:
           Type: HttpApi
           Properties:
@@ -301,7 +255,7 @@ Resources:
 
       BuildProperties:
         EntryPoints:
-          - src/searchUser.ts
+          - src/handler.ts
 
         Bundle: true
         Minify: true
@@ -314,27 +268,13 @@ Resources:
 # =============================================================================
 # SALIDAS DEL STACK
 # =============================================================================
-#
-# CloudFormation mostrará estos valores después de un despliegue exitoso.
-# =============================================================================
 
 Outputs:
   ApiUrl:
     Description: URL base del HTTP API desplegado.
-
-    # Ejemplo:
-    # https://abc123.execute-api.us-east-1.amazonaws.com/staging
     Value: !Sub >
       https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${Stage}
 
   ApiFunctionArn:
-    Description: ARN de la función Lambda principal.
+    Description: ARN de la única función Lambda del microservicio.
     Value: !GetAtt ApiFunction.Arn
-
-  CreateUserFunctionArn:
-    Description: ARN de la función Lambda para crear usuarios.
-    Value: !GetAtt CreateUserFunction.Arn
-
-  SearchUserFunctionArn:
-    Description: ARN de la función Lambda para buscar usuarios.
-    Value: !GetAtt SearchUserFunction.Arn

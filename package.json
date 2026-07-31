@@ -2,7 +2,7 @@
   "name": "aws-sam-typescript-boilerplate",
   "version": "1.0.0",
   "private": true,
-  "description": "Boilerplate moderno para microservicios AWS Lambda con AWS SAM, Node.js 24, TypeScript y esbuild.",
+  "description": "Boilerplate moderno para micro-servicios AWS Lambda con AWS SAM, Node.js 24, TypeScript y esbuild.",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=24 <25",
@@ -16,10 +16,9 @@
     "local": "sam local start-api --host 0.0.0.0 --env-vars env.local.json --warm-containers EAGER",
     "invoke": "sam local invoke ApiFunction --event events/http-api.json --env-vars env.local.json",
     "deploy:guided": "sam deploy --guided",
-    "deploy:stag": "sam deploy --config-env staging --profile PROFILE",
-    "deploy:prod": "sam deploy --config-env production --profile PROFILE",
     "sync": "sam sync --watch",
-    "delete": "sam delete",
+    "deploy:floci": "npm run build && AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCOUNT_ID_ENDPOINT_MODE=disabled sam deploy --config-env dev --profile floci",
+    "delete:floci": "AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCOUNT_ID_ENDPOINT_MODE=disabled sam delete --config-env dev --profile floci --no-prompts",
     "versions": "node --version && npm --version && sam --version && tsc --version && esbuild --version && aws --version"
   },
   "devDependencies": {
