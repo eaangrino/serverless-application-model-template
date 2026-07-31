@@ -10,6 +10,7 @@ coverage/
 env.*.json
 .git
 package-lock.json
+.vscode
 
 # include files that are needed for the project
 !samconfig.example.toml
